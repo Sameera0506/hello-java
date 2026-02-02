@@ -1,0 +1,429 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Jenkins + FPM DEB Automation (Java)</title>
+    <style>
+        body {
+            font-family: Arial, Helvetica, sans-serif;
+            line-height: 1.6;
+            margin: 40px;
+            background: #fafafa;
+            color: #222;
+        }
+        h1, h2, h3 {
+            color: #0b5394;
+        }
+        h1 {
+            border-bottom: 3px solid #0b5394;
+            padding-bottom: 10px;
+        }
+        h2 {
+            border-bottom: 2px solid #ccc;
+            padding-bottom: 6px;
+            margin-top: 40px;
+        }
+        pre {
+            background: #272822;
+            color: #f8f8f2;
+            padding: 15px;
+            overflow-x: auto;
+            border-radius: 6px;
+        }
+        code {
+            color: #d14;
+            background: #f4f4f4;
+            padding: 2px 5px;
+            border-radius: 4px;
+        }
+        .note {
+            background: #e7f3ff;
+            border-left: 5px solid #2196f3;
+            padding: 10px;
+            margin: 15px 0;
+        }
+        .important {
+            background: #fff3cd;
+            border-left: 5px solid #ffc107;
+            padding: 10px;
+            margin: 15px 0;
+        }
+        table {
+            border-collapse: collapse;
+            width: 100%;
+            margin-top: 15px;
+        }
+        table, th, td {
+            border: 1px solid #aaa;
+        }
+        th, td {
+            padding: 10px;
+            text-align: left;
+        }
+        th {
+            background: #f0f0f0;
+        }
+        ul {
+            margin-left: 20px;
+        }
+    </style>
+</head>
+<body>
+
+<h1>Jenkins + FPM <code>.deb</code> Automation (Java)</h1>
+
+
+<h2>PART A — Ubuntu System Setup (One-Time)</h2>
+
+<p>All these steps are performed on the <strong>Jenkins server machine</strong>.</p>
+
+<h3>1️⃣ Install Java</h3>
+
+<pre>
+sudo apt update
+sudo apt install openjdk-21-jdk -y
+</pre>
+
+<pre>
+java -version
+javac -version
+</pre>
+
+<div class="note">
+Java is required because Jenkins will compile the Java application.
+</div>
+
+<h3>2️⃣ Install Jenkins</h3>
+
+<pre>
+sudo apt install jenkins -y
+sudo systemctl start jenkins
+sudo systemctl enable jenkins
+</pre>
+
+<p>Access Jenkins at:</p>
+
+<pre>
+http://localhost:8080
+</pre>
+
+<h3>3️⃣ Install FPM</h3>
+
+<pre>
+sudo apt install ruby ruby-dev build-essential -y
+sudo gem install --no-document fpm
+</pre>
+
+<pre>
+fpm --version
+</pre>
+
+<div class="note">
+FPM is used by Jenkins to generate the <code>.deb</code> package.
+</div>
+
+<h3>4️⃣ Install Git</h3>
+
+<pre>
+sudo apt install git -y
+</pre>
+
+<hr>
+
+<h2>PART B — Project Folder (Local / GitHub)</h2>
+
+<div class="important">
+<strong>Important Rule:</strong>  
+The <code>Jenkinsfile</code> is written in the <strong>project root directory</strong>,
+not inside the Jenkins UI.
+</div>
+
+<h3>1️⃣ Create Project Folder</h3>
+
+<pre>
+mkdir hello-java
+cd hello-java
+</pre>
+
+<h3>2️⃣ Create Java Source File</h3>
+
+<pre>
+mkdir src
+nano src/Hello.java
+</pre>
+
+<pre>
+public class Hello {
+    public static void main(String[] args) {
+        System.out.println("Hello from Jenkins + FPM + DEB!");
+    }
+}
+</pre>
+
+<h3>3️⃣ Create Jenkinsfile (Project Root)</h3>
+
+<pre>
+nano Jenkinsfile
+</pre>
+
+<p><strong>Project structure:</strong></p>
+
+<pre>
+hello-java/
+├── src/
+│   └── Hello.java
+├── Jenkinsfile
+</pre>
+
+<h3>4️⃣ Jenkinsfile Content</h3>
+
+<pre>
+pipeline {
+    agent any
+
+
+    stages {
+
+        stage('Checkout Code') {
+            steps {
+                echo 'Code already checked out from Git'
+            }
+        }
+
+    stage('Compile Java') {
+        steps {
+            sh '''
+                rm -rf build
+                mkdir build
+                javac -d build src/Hello.java
+                jar cfe hello.jar Hello -C build .
+            '''
+        }
+    }
+
+
+        stage('Prepare Package Directory') {
+            steps {
+                sh '''
+                    mkdir -p package/usr/local/bin
+                    cp hello.jar package/usr/local/bin/
+                '''
+            }
+        }
+
+        stage('Build DEB using FPM') {
+            steps {
+                sh '''
+                    fpm -s dir -t deb -n hello-java -v 1.0.${BUILD_NUMBER} --prefix=/ -C package
+                '''
+            }
+        }
+    }
+
+    post {
+        success {
+            archiveArtifacts artifacts: '*.deb'
+        }
+    }
+}
+
+</pre>
+
+<h3>5️⃣ Push to GitHub</h3>
+
+<pre>
+git init
+git add .
+git commit -m "Java app with Jenkins + FPM DEB pipeline"
+git branch -M master
+git remote add origin https://github.com/laxmi916/hello-java.git
+git push -u origin master
+</pre>
+
+<hr>
+
+<h2>PART C — Jenkins UI Configuration</h2>
+
+<h3>1️⃣ Configure JDK</h3>
+
+<ul>
+    <li>Manage Jenkins → Global Tool Configuration</li>
+    <li>JDK Name: <strong>JDK21</strong></li>
+    <li>Path: <code>/usr/lib/jvm/java-21-openjdk-amd64</code></li>
+</ul>
+
+<h3>2️⃣ Required Plugins</h3>
+
+<ul>
+    <li>Git</li>
+    <li>Pipeline</li>
+</ul>
+
+<h3>3️⃣ Create Pipeline Job</h3>
+
+<ul>
+    <li>New Item → Pipeline</li>
+    <li>Name: <strong>hello-java-deb</strong></li>
+</ul>
+
+<h3>4️⃣ Pipeline Configuration</h3>
+
+<table>
+    <tr>
+        <th>Field</th>
+        <th>Value</th>
+    </tr>
+    <tr>
+        <td>Definition</td>
+        <td>Pipeline script from SCM</td>
+    </tr>
+    <tr>
+        <td>SCM</td>
+        <td>Git</td>
+    </tr>
+    <tr>
+        <td>Repository URL</td>
+        <td>https://github.com/laxmi916/hello-java.git</td>
+    </tr>
+    <tr>
+        <td>Branch</td>
+        <td>master</td>
+    </tr>
+    <tr>
+        <td>Script Path</td>
+        <td>Jenkinsfile</td>
+    </tr>
+</table>
+
+<h3>5️⃣ Build</h3>
+
+<p>Click <strong>Build Now</strong>. Jenkins will:</p>
+
+<ul>
+    <li>Clone the repository</li>
+    <li>Read Jenkinsfile</li>
+    <li>Compile Java</li>
+    <li>Build <code>.deb</code> using FPM</li>
+    <li>Archive the artifact</li>
+</ul>
+
+<hr>
+
+<h2>PART D — Jenkins Workspace</h2>
+
+<pre>
+/var/lib/jenkins/workspace/hello-java-deb/
+├── src/
+├── Jenkinsfile
+├── hello.jar
+├── package/
+│   └── usr/local/bin/hello.jar
+└── hello-java_1.0_amd64.deb
+</pre>
+
+<hr>
+
+<h2>PART E — Common Confusions</h2>
+
+<ul>
+    <li><strong>Where is Jenkinsfile written?</strong> → Project root directory</li>
+    <li><strong>Shell commands?</strong> → Inside Jenkinsfile</li>
+    <li><strong>/usr/local/bin mandatory?</strong> → Recommended Linux standard</li>
+    <li><strong>Who builds the .deb?</strong> → Jenkins running on Ubuntu</li>
+</ul>
+
+<hr>
+
+<h2>PART F — One-Paragraph Exam Answer</h2>
+
+<p>
+In Jenkins-based automation, the Jenkinsfile is stored in the project root directory
+and committed to GitHub. Ubuntu is used to install system dependencies such as Java,
+Jenkins, Git, and FPM. Jenkins pulls the project from GitHub, reads the Jenkinsfile,
+compiles the Java application, prepares a package directory, and uses FPM to generate
+a Debian <code>.deb</code> package automatically.
+</p>
+
+<hr>
+
+<h2>PART G — Jenkins Run as User (jenkins.war)</h2>
+
+<p>
+If Jenkins is started manually using:
+</p>
+
+<pre>
+java -jar jenkins.war
+</pre>
+
+<p>
+or installed as a <strong>user-level service</strong>, then Jenkins uses the
+<strong>user home directory</strong> instead of <code>/var/lib/jenkins</code>.
+</p>
+
+<h3>Jenkins Home & Workspace Locations</h3>
+
+<table>
+    <tr>
+        <th>Type</th>
+        <th>JENKINS_HOME</th>
+        <th>Workspace</th>
+    </tr>
+    <tr>
+        <td>System service</td>
+        <td>/var/lib/jenkins</td>
+        <td>/var/lib/jenkins/workspace</td>
+    </tr>
+    <tr>
+        <td>User-run Jenkins</td>
+        <td>/home/laxmi/.jenkins</td>
+        <td>/home/laxmi/.jenkins/workspace</td>
+    </tr>
+</table>
+
+<h3>Locate the Build Workspace</h3>
+
+<pre>
+cd /home/laxmi/.jenkins/workspace/hello-java-deb
+ls
+</pre>
+
+<p>You should see:</p>
+
+<pre>
+hello-java_1.0_amd64.deb
+</pre>
+
+<h3>Install the Generated <code>.deb</code> Package</h3>
+
+<pre>
+sudo dpkg -i hello-java_1.0_amd64.deb
+</pre>
+
+<h3>Verify Installation</h3>
+
+<pre>
+ls /usr/local/bin
+</pre>
+
+<p>You should see:</p>
+
+<pre>
+hello.jar
+</pre>
+
+<h3>Run the Installed Application</h3>
+
+<pre>
+java -jar /usr/local/bin/hello.jar
+</pre>
+
+<h3>Expected Output</h3>
+
+<pre>
+Hello from Jenkins + FPM + DEB!
+</pre>
+
+
+</body>
+</html>
